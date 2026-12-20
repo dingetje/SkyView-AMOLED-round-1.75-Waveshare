@@ -373,6 +373,7 @@ protected:
             if (__wire->endTransmission(__sendStop) != 0) {
                 return DEV_WIRE_ERR;
             }
+            delay(2);   // CST9217 needs a moment after the register write before the read
             __wire->requestFrom(__addr, read_len);
             return __wire->readBytes(read_buffer, read_len) == read_len ? DEV_WIRE_NONE : DEV_WIRE_ERR;
         }

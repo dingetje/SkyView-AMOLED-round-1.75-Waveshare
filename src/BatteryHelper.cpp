@@ -32,13 +32,9 @@
 // for Waveshare AMOLED 1.75 inch round display
 #if defined(XPOWERS_CHIP_AXP2101)
 #include "XPowersLib.h"
-#include "ESP_IOExpander_Library.h"
 
 uint32_t printTime = 0;
 XPowersPMU power;
-ESP_IOExpander *expander = NULL;
-static unsigned long expanderRetryAtMs = 0;
-static bool expanderReady = false;
 
 //static bool pmu_irq = false;
 //void setPmuIrqFlag(bool flag)
@@ -118,7 +114,7 @@ static unsigned long longPressStart = 0;
 
 static bool is_expander_ready()
 {
-  return expanderReady;
+  return false;   // TCA9554 expander support removed (legacy IDF I2C conflicts on core 3.x)
 }
 
 static void adcOn() 
@@ -250,48 +246,13 @@ void ShowPowerOnTime(uint8_t opt)
 
 void AXP2101_setup()
 {
-  // already initialized?
-  if (is_expander_ready())
-  {
-    return;
-  }
-
-  // Recover from a stale object that has no valid low-level handle.
-  if (expander != NULL)
-  {
-    delete expander;
-    expander = NULL;
-  }
-  expanderReady = false;
-
   setupWireIfNeeded(IIC_SDA, IIC_SCL);
 
 #if defined(I2C_SCAN)
   I2C_Scan();
 #endif
-  // I2C bus already started at this point, so we can use this constuctor
-  LOG_DEBUG("Create TCA95xx_8bit IOExpander object...");
-  expander = new ESP_IOExpander_TCA95xx_8bit((i2c_port_t)0,ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000);
-  if (expander == NULL)
-  {
-    PRINTLN("[ERROR] IO expander allocation failed");
-    return;
-  }
-
-  expander->begin();
-  if (expander->getHandle() == NULL)
-  {
-    PRINTLN("[ERROR] IO expander begin failed (handle invalid)");
-    expanderReady = false;
-    return;
-  }
-  expanderReady = true;
-
-  expander->reset();
-  expander->pinMode(AXP_IRQ, INPUT);
-  expander->pinMode(PWR_BUTTON, INPUT);
-  expander->printStatus();
-
+  // NOTE: TCA9554 IO-expander support removed: its library uses the legacy IDF I2C
+  // driver, which conflicts with the new driver on Arduino core 3.x (boot abort).
   bool result = power.begin(Wire, AXP2101_SLAVE_ADDRESS, IIC_SDA, IIC_SCL);
   if (result == false) 
   {
@@ -370,9 +331,10 @@ void AXP2101_setup()
   }
 
 #if defined(WAVESHARE_AMOLED_1_75)
-  // disable analog power path, saves ~10mA, we don't need the microphones (ES7210 chip)
-  // this does not seem to affect the sound from the I2S DAC
-  power.disableALDO1();
+  // Keep the analog 3.3 V rail enabled (Capsule Radar does the same).
+  // Disabling it saved ~10 mA but left the touch controller unreliable.
+  power.setALDO1Voltage(3300);
+  power.enableALDO1();
 #endif
 
   LOG_DEBUG("AXP2101 Power chip initialized");
@@ -470,6 +432,9 @@ void Battery_setup()
   SoC->Battery_setup();
 
   Battery_voltage_cache = voltage_start = SoC->Battery_voltage();
+  #if defined(XPOWERS_CHIP_AXP2101)
+  charging_status_cache = read_AXP2101_charging_status();
+  #endif
   start_time_ms = millis();
 }
 
@@ -513,46 +478,9 @@ void Battery_loop()
   {
     // every ~30 sec.
     printTime = millis() + 30000;
-    printPMU();
+    // printPMU();  // DISABLED: this XPowersLib status read hangs the I2C bus on this unit (task WDT reboot)
   }
 
-#if defined (WAVESHARE_AMOLED_1_75)
-  if (!is_expander_ready())
-  {
-    if (millis() > expanderRetryAtMs)
-    {
-      PRINTLN("Retrying IO expander init...");
-      AXP2101_setup();
-      expanderRetryAtMs = millis() + 5000;
-    }
-    return;
-  }
-
-  static int pwr_button_last = -1;
-  // PWR button is tied to IO Expander pin 4
-  int pwr_button = expander->digitalRead(PWR_BUTTON);
-  if (pwr_button != pwr_button_last) 
-  {
-      PRINTLN("PWR button state changed: " + String(pwr_button));
-      pwr_button_last = pwr_button;
-  }
-  // PWR button pressed?
-  if (pwr_button_last == HIGH)
-  {
-    if (longPressStart == 0U)
-    {
-      longPressStart = millis();
-    }
-    else if (millis() - longPressStart > 3000)
-    {
-      shutdown("NORMAL OFF");
-    }
-  }
-  else
-  {
-    longPressStart = 0U;
-  }
-#endif
 
 //  Get PMU Interrupt Status Register
 //  static uint8_t last_status = 0;
@@ -604,6 +532,9 @@ void Battery_loop()
   #endif
     float voltage = SoC->Battery_voltage();
     PRINTLN("Battery_loop: Battery voltage: " + String(voltage) + " V");
+  #if defined(XPOWERS_CHIP_AXP2101)
+    PRINTLN("Battery_loop: charging_status=" + String(charging_status) + " pmu_percent=" + String(power.getBatteryPercent()));
+  #endif
  
     if ( hw_info.model == SOFTRF_MODEL_SKYVIEW && (hw_info.revision == HW_REV_H741_01))
     {

@@ -48,10 +48,10 @@
 #define VOICE3_SUBDIR     "voice3/"
 
 typedef struct hardware_info {
-    byte  model;
-    byte  revision;
-    byte  soc;
-    byte  display;
+    uint8_t  model;
+    uint8_t  revision;
+    uint8_t  soc;
+    uint8_t  display;
 
 } hardware_info_t;
 

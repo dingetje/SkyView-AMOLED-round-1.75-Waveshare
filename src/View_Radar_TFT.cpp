@@ -279,19 +279,10 @@ void TFT_radar_Draw_Message(const char *msg1, const char *msg2)
     sprite.pushImage(320, 360, 36, 36, settings_icon_small);
     if (xSemaphoreTake(spiMutex, portMAX_DELAY)) 
     {
-      lcd_brightness(0);
+      // Draw steadily: the old fade-in/out on every 1.1 s refresh made the
+      // NO DATA screen look like it was flashing/rebooting.
       lcd_PushColors(display_column_offset, 0, 466, 466, (uint16_t*)sprite.getPointer());
-      for (int i = 0; i <= 255; i++)
-      {
-        lcd_brightness(i);
-        delay(2);
-      }
-      delay(200);
-      for (int i = 255; i >= 0; i--)
-      {
-        lcd_brightness(i);
-        delay(2);
-      }
+      lcd_brightness(255);
       xSemaphoreGive(spiMutex);
     }
     else 

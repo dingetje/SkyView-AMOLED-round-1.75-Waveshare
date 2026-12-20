@@ -17,11 +17,13 @@
  */
 // #define ESP32
 #if defined(ESP32)
-#include "esp32/clk.h"
 #include <SPI.h>
 #include <esp_err.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
+#include <esp_wifi_ap_get_sta_list.h>
+#include <esp_flash.h>
+#include <esp_mac.h>
 #include <soc/rtc_cntl_reg.h>
 #include <rom/spi_flash.h>
 #include <soc/adc_channel.h>
@@ -37,7 +39,6 @@
 #include "BuddyHelper.h"
 #include "SkyView.h"
 
-#include <battery.h>
 #include "BatteryHelper.h"
 // #include <SD.h>
 
@@ -296,7 +297,7 @@ static void ESP32_setup()
   }
 #endif
 
-  uint32_t cpu_freq_hz = esp_clk_cpu_freq();
+  uint32_t cpu_freq_hz = getCpuFrequencyMhz() * 1000000UL;
   float cpu_freq_mhz = cpu_freq_hz / 1000000.0;
   PRINTLN("CPU Frequency: " + String(cpu_freq_mhz) + " Mhz");
   PRINTLN("=== ESP32-S3 Memory Info ===");
@@ -705,9 +706,8 @@ static void ESP32_WiFi_Transmit_UDP(int port, byte *buf, size_t size)
     wifi_sta_list_t stations;
     ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
 
-    esp_netif_sta_list_t infoList;
-//    esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-    ESP_ERROR_CHECK(esp_netif_get_sta_list((const wifi_sta_list_t*) &stations, &infoList));
+    wifi_sta_mac_ip_list_t infoList;
+    ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list_with_ip(&stations, &infoList));
 
     for (int i = 0; i < infoList.num; ++i) {
       ClientIP = IPAddress(infoList.sta[i].ip.addr);
@@ -733,9 +733,8 @@ static int ESP32_WiFi_clients_count()
     wifi_sta_list_t stations;
     ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list(&stations));
 
-    esp_netif_sta_list_t infoList;
-//    esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-    ESP_ERROR_CHECK(esp_netif_get_sta_list(&stations, &infoList));
+    wifi_sta_mac_ip_list_t infoList;
+    ESP_ERROR_CHECK(esp_wifi_ap_get_sta_list_with_ip(&stations, &infoList));
 
     return infoList.num;
   }
