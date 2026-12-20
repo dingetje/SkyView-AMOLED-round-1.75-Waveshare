@@ -40,6 +40,18 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 #include "Arduino.h"
+#include <esp_mac.h>
+// Register this app as a BLE user before initArduino() runs. Arduino core 3.3.x
+// otherwise calls btMemRelease(BT_MODE_BLE) at boot, returning the BLE controller's
+// BSS/data sections to the heap; btdm_controller_init() then crashes with tlsf
+// heap-corruption when NimBLE-Arduino is initialised later. See NimBLE-Arduino #1199.
+#if defined(ESP32) && defined(USE_NIMBLE)
+#if __has_include("esp32-hal-alloc-ble-mem.h")
+#include <esp32-hal-alloc-ble-mem.h>
+#elif __has_include("esp32-hal-bt-mem.h")
+#include <esp32-hal-bt-mem.h>
+#endif
+#endif
 #include "esp_system.h"
 #include "SoCHelper.h"
 #include "EEPROMHelper.h"
@@ -315,7 +327,6 @@ void setup()
   PRINTLN("Intializing I2S and ES8311 audio module... ");
   SetupSound();
 #endif /* ES8311_AUDIO */
-
   switch (settings->protocol)
   {
   case PROTOCOL_GDL90:

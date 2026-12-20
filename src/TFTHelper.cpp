@@ -116,6 +116,9 @@ void draw_battery()
     battery = Battery_voltage();
     // PRINT(F(" Battery= "));  PRINTLN(battery);
     batteryPercentage = (int)batteryToPercentage(battery);
+    // The AXP2101 charge target is 4.1 V, which only maps to ~97% on the voltage
+    // curve above. Once the charger reports termination, show full instead.
+    if (charging_status() == 3) batteryPercentage = 100;
     // PRINT(F(" Batterypercentage= "));  PRINTLN(batteryPercentage);
 
     // battery is a 1S Lipo, so ~3.7V nominal with a ~4.1V max.

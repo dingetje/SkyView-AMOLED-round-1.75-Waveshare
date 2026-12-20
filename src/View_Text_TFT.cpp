@@ -294,19 +294,11 @@ void TFT_text_Draw_Message(const char *msg1, const char *msg2)
     sprite.setSwapBytes(true);
     sprite.pushImage(320, 360, 36, 36, settings_icon_small);
     if (xSemaphoreTake(spiMutex, portMAX_DELAY)) {
-      lcd_brightness(0);
+      // Draw steadily at fixed brightness: the old fade-in/out on every message
+      // refresh made the NO DATA / NO FIX / NO TRAFFIC screens look like they
+      // were flashing.
+      lcd_brightness(255);
       lcd_PushColors(display_column_offset, 0, 466, 466, (uint16_t*)sprite.getPointer());
-        for (int i = 0; i <= 255; i++)
-        {
-          lcd_brightness(i);
-            delay(2);
-        }
-        delay(200);
-        for (int i = 255; i >= 0; i--)
-        {
-          lcd_brightness(i);
-            delay(2);
-        }
       xSemaphoreGive(spiMutex);
   } else {
       Serial.println("Failed to acquire SPI semaphore!");

@@ -110,19 +110,16 @@ uint8_t TouchDrvCST92xx::getPoint(int16_t *x_array, int16_t *y_array, uint8_t ge
         log_e("Write read command error");
         return 0;
     }
-    // Write read ack
+    // Write read ack (non-fatal: some units NACK it even after a valid frame)
+    delay(2);
     write_buffer[0] = highByte(CST92XX_READ_COMMAND);
     write_buffer[1] = lowByte(CST92XX_READ_COMMAND);
     write_buffer[2] = CST92XX_ACK;
     res = writeBuffer(write_buffer, 3);
-    if (res != DEV_WIRE_NONE) {
-        log_e("Write read ack error");
-        return 0;
-    }
+    (void)res;
 
     // check device ack
     if (read_buffer[6] != CST92XX_ACK) {
-        // log_e("Check device ack error , response code is  0x%x", read_buffer[6]);
         return 0;
     }
 

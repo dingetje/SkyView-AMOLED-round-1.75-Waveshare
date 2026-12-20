@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <Wire.h>
 // #include "TouchDrvCST92xx.h"
 #include <driver/touch/TouchDrvCSTXXX.hpp>
 #include "pin_config.h"
@@ -31,7 +32,7 @@ int16_t currentX[5], currentY[5];
 // Task Handle
 TaskHandle_t touchTaskHandle = NULL;
 
-bool IIC_Interrupt_Flag = false;
+volatile bool IIC_Interrupt_Flag = false;
 unsigned long lastTapTime = 0;
 unsigned long debounceDelay = 100; // in milliseconds
 
@@ -129,31 +130,54 @@ void findTouchedTarget(int rawTouchX, int rawTouchY)
   }
 }
 
+
+// ---- CST9217 touch read via SensorLib's getPoint() ----
+// Official sequence: reset, attribute/command-mode read, then 0xD000 15-byte
+// report read, ACK 0xAB write-back and decoding (5-byte point entries).
+static uint8_t cst9217_read_point(int16_t *xs, int16_t *ys) {
+    return touchSensor.getPoint(xs, ys, 1);
+}
+
 void touchWakeUp() 
 {
+    pinMode(SENSOR_RST, OUTPUT);
+    digitalWrite(SENSOR_RST, LOW);
+    delay(10);
     digitalWrite(SENSOR_RST, HIGH);
     delay(100);
-    touchSensor.wakeup();
 }
 
 void Touch_setup() 
 {
   PRINTLN("Initializing touch sensor...");
+  pinMode(SENSOR_RST, OUTPUT);
+  digitalWrite(SENSOR_RST, LOW);
+  delay(10);
+  digitalWrite(SENSOR_RST, HIGH);
+  delay(100);
+
+  touchSensor.setPins(SENSOR_RST, SENSOR_IRQ);
+  if (!touchSensor.begin(Wire, touchAddress, IIC_SDA, IIC_SCL)) {
+    PRINTLN("[ERROR] CST9217 initialization failed!");
+    return;
+  }
+  Serial.printf("[touch] SensorLib model=%s\n", touchSensor.getModelName());
+
+  {
+    const uint8_t scan_addrs[] = {0x18, 0x20, 0x34, 0x40, 0x51, 0x5A, 0x6B};
+    for (uint8_t k = 0; k < sizeof(scan_addrs); k++) {
+      Wire.beginTransmission(scan_addrs[k]);
+      int ee = Wire.endTransmission(true);
+      Serial.printf("[i2c] 0x%02X end=%d\n", scan_addrs[k], ee);
+    }
+  }
+
+  // Configure the interrupt pin BEFORE attaching the ISR.
+  pinMode(TP_INT, INPUT_PULLUP);
   attachInterrupt(TP_INT, []()
   { IIC_Interrupt_Flag = true; }, FALLING);
-  
-  touchSensor.setPins(SENSOR_RST, SENSOR_IRQ);
-  if (touchSensor.begin(Wire, touchAddress, IIC_SDA, IIC_SCL) == false)
-  {
-    PRINTLN("[ERROR] CST9217 initialization failed!");
-  }
-  else
-  {
-    PRINT("Model :");
-    PRINTLN(touchSensor.getModelName());
-    touchSensor.setMaxCoordinates(LCD_WIDTH, LCD_HEIGHT); // Set touch max xy
-  }
-  // start the touch task on core 1
+
+  PRINTLN("Touch sensor CST9217 ready");
   xTaskCreatePinnedToCore(touchTask, "Touch Task", 4096, NULL, 1, &touchTaskHandle, 1);
 }
 
@@ -339,16 +363,35 @@ void tapHandler(int x, int y)
 void touchTask(void *parameter) 
 {   
   PRINTLN("Touch task started...");
+  bool pressed = false;
+  uint32_t lastRead = 0;
   while(true) 
   {     
-    if (IIC_Interrupt_Flag) 
-    {
-      // Serial.println("Touch Interrupt triggered!");
-      IIC_Interrupt_Flag = false; // Reset interrupt flag
-      uint8_t points = touchSensor.getPoint(currentX, currentY, 1); // Read single touch point
+    // Idle: wait for TP_INT (the CST9217 NACKs/sleeps after an ACKed report).
+    // While a finger is down: poll every 30 ms to track motion/taps.
+    uint32_t nowMs = millis();
+    bool fromIrq = IIC_Interrupt_Flag;
+    bool due = fromIrq || (pressed && (nowMs - lastRead >= 30));
+    if (!due) { delay(10); continue; }
+    IIC_Interrupt_Flag = false;
+    lastRead = nowMs;
+    uint8_t points = cst9217_read_point(currentX, currentY); // Read single touch point
+    if (points == 0 && pressed) {
+      delay(5);
+      points = cst9217_read_point(currentX, currentY);  // debounce a single NACK as release
+    }
+    if (points == 0 && fromIrq) {
+      // A fresh touch interrupt can arrive just before the controller is ready.
+      for (int retry = 0; retry < 3 && points == 0; retry++) {
+        delay(10);
+        points = cst9217_read_point(currentX, currentY);
+      }
+    }
   
       if (points > 0) 
       {
+        pressed = true;
+        Serial.printf("[touch] x=%d y=%d\n", currentX[0], currentY[0]);
         // Record the starting touch position and time
         if (startX == -1 && startY == -1) 
         {
@@ -363,6 +406,7 @@ void touchTask(void *parameter)
       }
       else 
       {
+        pressed = false;
         // If no more points are detected, process swipe
         if (startX != -1 && startY != -1) 
         {
@@ -449,7 +493,5 @@ void touchTask(void *parameter)
             endX = endY = -1;
         }
       }      
-    }
-    delay(50); // Polling delay
   }
 }

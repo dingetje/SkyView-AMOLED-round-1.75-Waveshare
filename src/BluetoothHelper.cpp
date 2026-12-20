@@ -316,7 +316,11 @@ static void ESP32_Bluetooth_setup()
       BLE_FIFO_RX = new cbuf(BLE_FIFO_RX_SIZE);
       BLE_FIFO_TX = new cbuf(BLE_FIFO_TX_SIZE);
 
+      // Only the original ESP32 has a Classic BT controller; on BLE-only targets
+      // (ESP32-S3/C3) there is no Classic memory to release.
+#if defined(CONFIG_IDF_TARGET_ESP32)
       esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+#endif
 
 #if defined(USE_NIMBLE)
       PRINTLN("[BLE] Initializing NimBLE...");
